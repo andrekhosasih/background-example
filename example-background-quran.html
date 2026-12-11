@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Awan Ayat</title>
+<link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&display=swap" rel="stylesheet">
+<style>
+body{margin:0;padding:24px 8px;background:#699ed6}
+main{max-width:800px;margin:auto;display:flex;flex-direction:column;align-items:center}
+.ayat{position:relative;isolation:isolate;box-sizing:border-box;max-width:100%;min-width:260px;
+  margin:0;padding:62px 70px;direction:rtl;text-align:center;
+  font:32px/2.2 "Amiri Quran",serif;color:#13233a}
+.ayat canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+@media(max-width:500px){.ayat{padding:56px 44px;font-size:26px}}
+</style>
+</head>
+<body>
+<main>
+  <p class="ayat" lang="ar">وَٱلْعَصْرِ ﴿١﴾</p>
+  <p class="ayat" lang="ar">إِنَّ ٱلْإِنسَـٰنَ لَفِى خُسْرٍ ﴿٢﴾</p>
+  <p class="ayat" lang="ar">إِلَّا ٱلَّذِينَ ءَامَنُوا۟ وَعَمِلُوا۟ ٱلصَّـٰلِحَـٰتِ وَتَوَاصَوْا۟ بِٱلْحَقِّ وَتَوَاصَوْا۟ بِٱلصَّبْرِ ﴿٣﴾</p>
+</main>
+<script>
+(() => {
+const M = 512, SKALA = 1.8;   // SKALA besar = kapas lebih kecil
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// noise periodik 512x512 (seamless X dan Y)
+function noise(cell, oktaf) {
+  const out = new Float32Array(M * M);
+  for (let o = 0, amp = 1; o < oktaf; o++, amp *= 0.55, cell /= 2) {
+    const n = M / cell, g = Array.from({length: n * n}, rnd);
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
+      const gx = x / cell, gy = y / cell, x0 = gx | 0, y0 = gy | 0;
+      const fx = smooth(0, 1, gx - x0), fy = smooth(0, 1, gy - y0);
+      const v = (i, j) => g[(j % n) * n + (i % n)];
+      const a = v(x0, y0) + (v(x0 + 1, y0) - v(x0, y0)) * fx;
+      const b = v(x0, y0 + 1) + (v(x0 + 1, y0 + 1) - v(x0, y0 + 1)) * fx;
+      out[y * M + x] += (a + (b - a) * fy - 0.5) * 2 * amp;
+    }
+  }
+  return out;
+}
+// gumpalan kapas periodik
+function puffs(jumlah, r) {
+  const out = new Float32Array(M * M);
+  for (let i = 0; i < jumlah; i++) {
+    const px = rnd() * M | 0, py = rnd() * M | 0, R = r * (0.7 + rnd() * 0.6), s = R / r;
+    const L = Math.ceil(R);
+    for (let dy = -L; dy <= L; dy++) for (let dx = -L; dx <= L; dx++) {
+      const q = 1 - (dx * dx + dy * dy) / (R * R);
+      if (q <= 0) continue;
+      const k = ((py + dy + M) % M) * M + ((px + dx + M) % M);
+      out[k] = Math.max(out[k], s * Math.sqrt(q));
+    }
+  }
+  return out;
+}
+const big = puffs(75, 62), small = puffs(260, 30);
+const wx = noise(64, 3), wy = noise(64, 3), wisp = noise(32, 4), tone = noise(128, 3);
+
+// noise acak TANPA pengulangan, berbeda untuk tiap benih
+function acak(x, y, benih) {
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = smooth(0, 1, x - x0), fy = smooth(0, 1, y - y0);
+  const h = (i, j) => {
+    let n = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(benih, 1274126177);
+    n = Math.imul(n ^ (n >>> 13), 1103515245);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const a = h(x0, y0) + (h(x0 + 1, y0) - h(x0, y0)) * fx;
+  const b = h(x0, y0 + 1) + (h(x0 + 1, y0 + 1) - h(x0, y0 + 1)) * fx;
+  return (a + (b - a) * fy - 0.5) * 2;
+}
+
+function gambar(el) {
+  // isi data-seed="123" kalau bentuk awan ingin dikunci
+  if (!el.dataset.seed) el.dataset.seed = 1 + Math.floor(Math.random() * 1e6);
+  const benih = Number(el.dataset.seed), ox = benih * 137 % 512, oy = benih * 241 % 512;
+  const W = Math.round(el.offsetWidth * SKALA), H = Math.round(el.offsetHeight * SKALA);
+  if (!W || !H) return;
+  let c = el.querySelector(':scope > canvas');
+  if (!c) { c = document.createElement('canvas'); c.setAttribute('aria-hidden', 'true'); el.append(c); }
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d'), img = ctx.createImageData(W, H), p = img.data;
+  const inset = 118, R = Math.max(20, Math.min(120, Math.min(W, H) / 2 - inset));
+  const at = (x, y) => (y & 511) * M + (x & 511);
+  for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
+    const gx = (x + ox + 30 * acak(x / 230, y / 230, benih)) | 0;
+    const gy = (y + oy + 30 * acak(x / 230, y / 230, benih + 1)) | 0;
+    const k = at(gx, gy);
+    const qx = Math.abs(x + 11 * wx[k] - W / 2) - (W / 2 - inset - R);
+    const qy = Math.abs(y + 11 * wy[k] - H / 2) - (H / 2 - inset - R);
+    const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - R;
+    const bump = 48 * big[k] + 18 * small[k], e = d - bump + 9 * wisp[k] + 24 * acak(x / 130, y / 130, benih + 2);
+    let a = Math.max(smooth(26, -24, e), 0.3 * smooth(55, 0, e + 14 * wisp[at(gx + 99, gy + 57)]));
+    a *= smooth(0, 30, Math.min(x, y, W - 1 - x, H - 1 - y));
+    const tepi = smooth(-130, -5, e - 9 * wisp[k] + bump * 0.4);
+    const relief = (big[at(gx + 12, gy + 24)] - big[k]) + 0.6 * (small[at(gx + 7, gy + 14)] - small[k]);
+    let s = tepi * (0.45 + 0.55 * smooth(-0.3, 0.5, relief) + 0.25 * y / H);
+    s = Math.min(1, Math.max(0, s * 0.8 + 0.05 + 0.05 * tone[k]));
+    p[i] = 255 - 67 * s; p[i + 1] = 254 - 48 * s; p[i + 2] = 251 - 23 * s; p[i + 3] = 255 * a;
+  }
+  ctx.putImageData(img, 0, 0);
+}
+const ro = new ResizeObserver(list => list.forEach(e => gambar(e.target)));
+window.pasangAwan = (root = document) =>
+  root.querySelectorAll('.ayat').forEach(el => ro.observe(el, {box: 'border-box'}));
+pasangAwan();
+})();
+</script>
+</body>
+</html>
